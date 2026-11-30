@@ -92,5 +92,8 @@
   "f2de5b1": "modelhub 模型拉取下沉 services：Web 端经 Host RPC 转发，消除浏览器 CORS 限制。",
   "b91c0e5": "Web 端顶部浮层补齐「切换侧边栏」按钮。",
   "b1d1c369": "修复启动时误用 ZCode 上游最低版本规则：ZCodium 的 1.x 版本不再触发上游强制升级拦截，避免主窗口被阻止；启动阶段也不再请求上游客户端配置。常规自动更新流程未在本次修复中调整。",
-  "577bac82": "侧栏访客态显示 ZCodium，移除 Footer 中的账号登录入口，并恢复 fa-IR 波斯语快捷切换；模型提供商 OAuth/API Key 授权流程保持不变。"
+  "577bac82": "侧栏访客态显示 ZCodium，移除 Footer 中的账号登录入口，并恢复 fa-IR 波斯语快捷切换；模型提供商 OAuth/API Key 授权流程保持不变。",
+  "77ac5dc": "修复发版流水线 publish 门控：needs 用点号访问连字符 job id（vscode-extension）取到 undefined，条件恒假，9 个 job 全成功仍停在 draft；改用括号访问后正常发布。",
+  "2c283e5": "按「已移除功能」约定清理会话分享与语音输入链路：移除 conversation-share 服务与 attachment 装配、share popover E2E 用例与 mock helper、deep-link 相关文档引用，界面与协议面保持不可见。",
+  "0f64be2": "VS Code 插件 MCP 本机目录读写接入 IMcpSyncService：替换读取恒空、写入恒失败的硬编码桩，设置页新增/刷新 MCP server 不再「刚加的 server 刷新后消失」，与桌面共用同一套目录实现。"
 }
