@@ -169,7 +169,13 @@ describe("§2.4 可代理面：plat-req 方法名与实参逐字下发", () => {
 
   it("诊断/通知/工作区与 MCP 本机目录（桌面能力位）", async () => {
     const { platform, sent } = makePlatform({
-      respond: () => ({ success: true }),
+      // MCP 目录三方法按各自应答形状罐头（与 host 委托 IMcpSyncService 后的返回面同形）。
+      respond: (method) =>
+        method === "loadMcpFromUserDirectory"
+          ? { servers: [] }
+          : method === "migrateLegacyCommonMcp"
+            ? { servers: {}, totalCount: 0, importedCount: 0, skippedCount: 0 }
+            : { success: true },
     });
     platform.showTaskNotification({ taskId: "t1", title: "t" } as Parameters<
       VscodePlatformService["showTaskNotification"]
@@ -179,13 +185,16 @@ describe("§2.4 可代理面：plat-req 方法名与实参逐字下发", () => {
       success: true,
     });
     await expect(platform.loadMcpFromUserDirectory()).resolves.toEqual({
-      success: true,
+      servers: [],
     });
     await expect(platform.saveMcpToUserDirectory({})).resolves.toEqual({
       success: true,
     });
     await expect(platform.migrateLegacyCommonMcp()).resolves.toEqual({
-      success: true,
+      servers: {},
+      totalCount: 0,
+      importedCount: 0,
+      skippedCount: 0,
     });
     // openInEditor 是不支持面（§2.4「不支持」档）：不走 rpc，安全返回 {success:false}。
     await expect(platform.openInEditor("vscode", "/p")).resolves.toMatchObject({

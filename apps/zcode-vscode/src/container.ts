@@ -50,12 +50,14 @@ import {
   writeGodeSetting,
 } from "./config";
 import {
+  IMcpSyncService,
   IProjectService,
   IZCodeAgentService,
   IZCodeSessionService,
   IZCodeTaskService,
   type IServiceAccessor,
 } from "@zcode/services";
+import type { SaveCliMcpToUserDirectoryRequest } from "@zcode/shared";
 import { ensureWorkspaceProjectBinding } from "./features/workspaceProjectBinding";
 import { writeStateQuietly } from "./features/stateWrite";
 import {
@@ -281,6 +283,8 @@ export async function createContainer(
           }
           return table;
         },
+        // MCP 本机目录读写（P1-8）：进程内 mcp-sync 服务懒取（ServiceCollection 已装配）。
+        mcpSyncService: () => services.services.get(IMcpSyncService),
       }),
     ),
   );
@@ -733,6 +737,8 @@ function buildPlatformMethods(deps: {
   latestSessionIdByFolder: () => Record<string, string | undefined>;
   /** exportLogs 聚合源（§7.10）：输出通道内存镜像快照读取面（Diagnostics 持有）。 */
   diagnosticsSnapshot: () => string[];
+  /** MCP 本机目录读写（P1-8）：进程内 IMcpSyncService 懒解引用（装配完成前不取）。 */
+  mcpSyncService: () => IMcpSyncService;
 }): Record<string, PlatformMethodHandler> {
   const {
     context,
@@ -931,18 +937,40 @@ function buildPlatformMethods(deps: {
       );
     },
     getSystemLocale: async () => env.language,
-    // MCP 本机目录（桌面 ~/.zcode mcp.json；插件场景读宿主默认路径，P1-8）。
-    loadMcpFromUserDirectory: async () => ({ servers: [] }),
-    saveMcpToUserDirectory: async () => ({
-      success: false,
-      error: "请在插件设置 gode.mcp.servers 中配置（改动后需重建会话生效）",
-    }),
-    migrateLegacyCommonMcp: async () => ({
-      servers: {},
-      totalCount: 0,
-      importedCount: 0,
-      skippedCount: 0,
-    }),
+    // MCP 本机目录（P1-8）：委托进程内 IMcpSyncService（createLocalServices 装配，
+    // 与桌面 host 同一套目录读写实现，读 ~/.zcodium/cli/config.json 与 .agents/mcp.json）。
+    // Bug 修复依据：此前是硬编码空占位（load 恒 []、save 恒失败）——设置页 mcpStore
+    // 对本地 workspace 走 platform 路径读写，读出空列表 + 写入必败；而
+    // addScopedMcpServer 是先落盘后乐观更新，落盘失败只留 warn，于是「刚加的 server
+    // 看似存在，一点刷新重读目录就消失」，表现为 MCP 无法添加、刷新后列表回退。
+    loadMcpFromUserDirectory: async (args) => {
+      const payload = (args[0] ?? {}) as { workspacePath?: string };
+      const result = await deps
+        .mcpSyncService()
+        .loadMcpFromUserDirectory(
+          payload.workspacePath ? { workspacePath: payload.workspacePath } : {},
+        );
+      return { servers: result.servers };
+    },
+    saveMcpToUserDirectory: async (args) => {
+      try {
+        await deps
+          .mcpSyncService()
+          .saveMcpToUserDirectory(args[0] as SaveCliMcpToUserDirectoryRequest);
+        return { success: true };
+      } catch (error) {
+        deps.log(`[mcp] saveMcpToUserDirectory 失败：${String(error)}`);
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    },
+    migrateLegacyCommonMcp: async () => {
+      // 桌面遗留 common MCP 迁移是 Electron main 能力（读桌面 localStorage 导出物）；
+      // 插件宿主没有该数据源，如实返回空集（与桌面端无遗留数据时同形，保持幂等）。
+      return { servers: {}, totalCount: 0, importedCount: 0, skippedCount: 0 };
+    },
     // 拉取模型（modelhub）：webview 直连渠道会被 CORS 拦 + 密钥面收口，host Node 侧
     // 唯一实现承担（spec: modelhub-fetch-models §2 VS Code 传输）。
     modelhubFetchModels: createModelhubFetchModelsMethod(),
