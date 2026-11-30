@@ -10,12 +10,15 @@
 import { describe, expect, it } from "vitest";
 import { structuredPatch } from "diff";
 import { reverseApplyPatches } from "../src/host/pendingChanges/beforeContent";
+import { normalizePatchSideContent } from "../src/host/pendingChanges/patchSideContent";
 
 /** 与生产 createFinalPatch 同参：默认 context、timeout 5s。 */
 function productionPatch(before: string, after: string) {
-  return structuredPatch("f", "f", before, after, undefined, undefined, {
-    timeout: 5_000,
-  })?.hunks ?? [];
+  return (
+    structuredPatch("f", "f", before, after, undefined, undefined, {
+      timeout: 5_000,
+    })?.hunks ?? []
+  );
 }
 
 function roundTrip(before: string, after: string): string | null {
@@ -94,7 +97,9 @@ describe("reverseApplyPatches × jsdiff structuredPatch round-trip", () => {
 
   it("多处相邻小改动（<context 间隔合并为单 hunk）", () => {
     const before = Array.from({ length: 20 }, (_, i) => `v${i}`).join("\n");
-    const after = Array.from({ length: 20 }, (_, i) => (i % 3 === 0 ? `n${i}` : `v${i}`)).join("\n");
+    const after = Array.from({ length: 20 }, (_, i) => (i % 3 === 0 ? `n${i}` : `v${i}`)).join(
+      "\n",
+    );
     expect(roundTrip(before, after)).toBe(before);
   });
 
@@ -103,5 +108,29 @@ describe("reverseApplyPatches × jsdiff structuredPatch round-trip", () => {
     const after = "a\nNEW\nc\n";
     const drifted = "a\n被外部改掉\nc\n";
     expect(reverseApplyPatches(drifted, productionPatch(before, after))).toBeNull();
+  });
+
+  // Bugfix 回归（CRLF 文件 diff 显示全删 + 改动前无法重构）：CLI Edit/Write 读文件
+  // 时归一化 CRLF→LF，structuredPatch 全程 LF 口径，写盘时才还原 CRLF。扩展端
+  // diffOpener 读到磁盘原始 CRLF，必须先剥 \r 再进 reverseApply，否则逐行校验
+  // 每行尾部 \r 对不上 → 整文件被判「全删全加」且左栏重构失败。
+  it("CLI LF 口径 patch × 磁盘 CRLF 内容（真实 bug 形态）：读取归一化后 round-trip 成立", () => {
+    const beforeLF = "line1\nline2\nline3\nline4\nline5\n";
+    const afterLF = "line1\nLINE2\nline3\nLINE4\nline5\n";
+    const afterOnDiskCRLF = afterLF.replaceAll("\n", "\r\n");
+    // 未归一化时复现故障：patch 逐行校验失败 → null。
+    expect(reverseApplyPatches(afterOnDiskCRLF, productionPatch(beforeLF, afterLF))).toBeNull();
+    // 归一化后与 LF 形态等价，重构出的 before 为 LF 口径（与 CLI patch 一致）。
+    expect(
+      reverseApplyPatches(
+        normalizePatchSideContent(afterOnDiskCRLF),
+        productionPatch(beforeLF, afterLF),
+      ),
+    ).toBe(beforeLF);
+  });
+
+  it("normalizePatchSideContent 只剥 CRLF，不动孤立 \\r 与 LF", () => {
+    expect(normalizePatchSideContent("a\r\nb\nc\rd\n")).toBe("a\nb\nc\rd\n");
+    expect(normalizePatchSideContent("")).toBe("");
   });
 });

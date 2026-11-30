@@ -10,6 +10,7 @@
 import type { Disposable, TextDocumentContentProvider } from "vscode";
 import { Uri, commands, workspace } from "vscode";
 import { reverseApplyPatches } from "./beforeContent";
+import { normalizePatchSideContent } from "./patchSideContent";
 
 const SCHEME = "zcode-before";
 
@@ -50,14 +51,22 @@ export class ChangesDiffOpener {
    */
   async openPendingDiff(request: {
     resolvedPath: string;
-    patches: readonly { oldStart: number; oldLines: number; newStart: number; newLines: number; lines: readonly string[] }[];
+    patches: readonly {
+      oldStart: number;
+      oldLines: number;
+      newStart: number;
+      newLines: number;
+      lines: readonly string[];
+    }[];
   }): Promise<void> {
     const { resolvedPath, patches } = request;
     this.seq += 1;
     const key = `before-${this.seq}`;
     let currentContent: string | null = null;
     try {
-      currentContent = new TextDecoder().decode(await workspace.fs.readFile(Uri.file(resolvedPath)));
+      currentContent = normalizePatchSideContent(
+        new TextDecoder().decode(await workspace.fs.readFile(Uri.file(resolvedPath))),
+      );
     } catch {
       currentContent = null;
     }
