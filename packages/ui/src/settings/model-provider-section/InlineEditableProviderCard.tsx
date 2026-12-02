@@ -29,7 +29,7 @@ import { resolveModelProviderDisplayName } from "./constants.js";
 import { useProviderDetailFeedback } from "./ProviderDetailFeedback.js";
 import { MODEL_PROVIDER_TEXT_IDLE_TRIGGER_MS, useIdleTrigger } from "./useIdleTrigger.js";
 import { useOptimisticReorder } from "./useOptimisticReorder.js";
-import { recordDeletedModel } from "./modelhubTombstones.js";
+import { clearDeletedModel, recordDeletedModel } from "./modelhubTombstones.js";
 
 export type ProviderNameEditKeyAction = "commit" | "cancel";
 export type ProviderDraftCleanupAction = "commit" | "skip-delete";
@@ -686,13 +686,15 @@ export function InlineEditableProviderCard({
         return;
       }
       if (!model.builtin) {
-        // 拉取模型删除墓碑：删除过的模型不再被「拉取模型」列为可添加项。
-        recordDeletedModel(provider.providerId, modelId);
         void runSaveOperation(
           async () => {
             if (!onDeletePersonalModel)
               throw new Error("当前设置入口未装配 Personal Model 删除能力");
             await onDeletePersonalModel(provider.providerId, model.modelId);
+            // 拉取模型删除墓碑：删除**成功之后**才记，删除过的模型不再被「拉取模型」
+            // 列为可添加项。曾经先记后删——删除失败（超时/版本冲突）时墓碑已经落盘，
+            // 模型其实还在列表里却再也加不回来。
+            recordDeletedModel(provider.providerId, model.modelId);
           },
           { modelId: model.modelId, operation: "delete" },
         ).catch((error) => {
@@ -736,6 +738,8 @@ export function InlineEditableProviderCard({
         },
         { modelId: added.modelId, draftOwnsRetry: true },
       );
+      // 模型重新落库后清掉同名墓碑：否则下次删除→再添加还会被墓碑挡在「拉取模型」外。
+      clearDeletedModel(provider.providerId, added.modelId);
     },
     [onAddPersonalModel, provider.providerId, runSaveOperation],
   );

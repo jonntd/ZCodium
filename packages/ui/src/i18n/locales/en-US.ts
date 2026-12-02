@@ -3907,6 +3907,8 @@ const enUS: Record<string, string> = {
   "settings.modelhub.headers.apply": "Apply",
   "settings.modelhub.headers.failed": "Failed to save headers: {error}",
   "settings.modelhub.pick.deleted": "Deleted",
+  "settings.modelhub.pick.restore": "Restore",
+  "settings.modelhub.pick.restoreHint": "Clear the deletion record for this model",
   "settings.modelhub.pick.title": "Select models to add",
   "settings.modelhub.pick.summary": "{selected} / {total} selectable",
   "settings.modelhub.pick.search": "Search models…",

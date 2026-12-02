@@ -38,6 +38,8 @@ export function ModelhubModelPickerDialog(props: {
   existingIds: readonly string[];
   /** 删除墓碑命中的模型：显示「已删除」并禁选，防止拉取复活已删模型。 */
   deletedIds?: readonly string[];
+  /** 用户点「恢复」：清除该模型的墓碑（父组件负责落 localStorage），恢复后可再次勾选添加。 */
+  onRestoreDeleted?: (modelId: string) => void;
   /** 逐个视觉探测；返回 null 表示探测失败（保持猜测值）。缺省时只能手动标记。 */
   onProbeVision?: (modelId: string) => Promise<boolean | null>;
   onConfirm: (selected: ModelhubPickerSelection[]) => void;
@@ -55,6 +57,7 @@ function ModelhubModelPickerDialogContent({
   models,
   existingIds,
   deletedIds,
+  onRestoreDeleted,
   onProbeVision,
   onConfirm,
 }: {
@@ -62,6 +65,7 @@ function ModelhubModelPickerDialogContent({
   models: ModelhubModelSummary[];
   existingIds: readonly string[];
   deletedIds?: readonly string[];
+  onRestoreDeleted?: (modelId: string) => void;
   onProbeVision?: (modelId: string) => Promise<boolean | null>;
   onConfirm: (selected: ModelhubPickerSelection[]) => void;
 }) {
@@ -70,10 +74,21 @@ function ModelhubModelPickerDialogContent({
     () => new Set(existingIds.map((id) => id.trim().toLowerCase())),
     [existingIds],
   );
-  const deletedSet = useMemo(
-    () => new Set((deletedIds ?? []).map((id) => id.trim().toLowerCase())),
-    [deletedIds],
-  );
+  /**
+   * 本次弹窗内被用户「恢复」的墓碑 id（小写）。
+   *
+   * 墓碑是「拉取别自动复活」的过滤器，不是永久封禁；用户显式恢复后本行立即恢复
+   * 可选，同时由 onRestoreDeleted 落库清除，避免关闭弹窗再拉取又被标「已删除」。
+   */
+  const [restoredIds, setRestoredIds] = useState<Record<string, boolean>>({});
+  const deletedSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const id of deletedIds ?? []) {
+      const key = id.trim().toLowerCase();
+      if (!restoredIds[key]) set.add(key);
+    }
+    return set;
+  }, [deletedIds, restoredIds]);
   const [query, setQuery] = useState("");
   const [checked, setChecked] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(
@@ -253,6 +268,26 @@ function ModelhubModelPickerDialogContent({
                         : "settings.modelhub.pick.existing",
                     })}
                   </span>
+                ) : null}
+                {isDeleted ? (
+                  // 墓碑不该是永久封禁：删错了/想加回来时必须能解开，否则「重新拉取」
+                  // 永远把该模型挡在门外（实机反馈：删除后无法再添加）。
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="shrink-0"
+                    data-testid={`v4-modelhub-picker-restore-${model.id}`}
+                    title={intl.formatMessage({ id: "settings.modelhub.pick.restoreHint" })}
+                    onClick={() => {
+                      const key = model.id.trim().toLowerCase();
+                      setRestoredIds((current) => ({ ...current, [key]: true }));
+                      setChecked((current) => ({ ...current, [model.id]: true }));
+                      onRestoreDeleted?.(model.id);
+                    }}
+                  >
+                    {intl.formatMessage({ id: "settings.modelhub.pick.restore" })}
+                  </Button>
                 ) : null}
                 <Button
                   type="button"

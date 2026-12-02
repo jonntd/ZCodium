@@ -3683,6 +3683,8 @@ const zhCN: Record<string, string> = {
   "settings.modelhub.headers.apply": "应用",
   "settings.modelhub.headers.failed": "请求头保存失败：{error}",
   "settings.modelhub.pick.deleted": "已删除",
+  "settings.modelhub.pick.restore": "恢复",
+  "settings.modelhub.pick.restoreHint": "清除该模型的删除记录，允许重新添加",
   "settings.modelhub.pick.title": "选择要添加的模型",
   "settings.modelhub.pick.summary": "已选 {selected} / {total} 个可添加",
   "settings.modelhub.pick.search": "搜索模型…",

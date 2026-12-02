@@ -225,13 +225,19 @@
   user-agent/accept 保留渠道现值）；「清除全部模拟」移除全部预设键，渠道自定义的
   其它请求头不受影响。写入走 `onSaveProviderHeaders` → provider 保存链路，只动
   `api.headers` 叶子（展开旧 api 保留其它字段、同步 personalConfig），不重建 api。
-- **删除持久化**（`modelhubTombstones.ts`）：删除 Personal 模型时按渠道记录墓碑
-  （localStorage `zcode-modelhub-deleted:v1`，单渠道 200 上限）；「拉取模型」确认
+- **删除持久化**（`modelhubTombstones.ts`）：删除 Personal 模型**成功后**按渠道记录
+  墓碑（localStorage `zcode-modelhub-deleted:v1`，单渠道 200 上限）；「拉取模型」确认
   时跳过墓碑命中的 id，选择器中显示「已删除」并禁选——删除过的模型不会复活。
   墓碑在每次读取时现读 localStorage（随 `models` 引用变化重新读取；
   bugfix：曾以 useState 初值只读一次，同一卡片挂载期间删除的模型在随后的
   拉取选择器里仍可作为新模型勾选）。与补丁写配置文件 tombstone 不同，落
   localStorage：拉取去重是 UI 行为，不动 provider 配置 schema。
+- **墓碑可撤销**（bugfix，2026-12-02 实机：删除模型后重新拉取无法再添加）：墓碑是
+  「拉取别自动复活」的过滤器，不是永久封禁。选择器里「已删除」行提供「恢复」——
+  本行立即可选并计入已选，同时清除 localStorage 墓碑；模型重新落库（手动添加 /
+  拉取确认成功）后也清同名墓碑。拉取确认只按「已在模型列表」去重，不再按墓碑
+  跳过，避免「恢复后确认了却一个都没加上」。删除失败（超时 / 版本冲突）不再留下
+  墓碑：录制点从「发起删除」移到「删除成功」之后。
 
 ## 8. 去额度骚扰横幅（--quota-banner）
 

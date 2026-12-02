@@ -46,7 +46,7 @@ import { resolveOrcaDiscoverySurface } from "./orcaRouterModelOptions.js";
 import { PresetProviderApiKeyBanner } from "./PresetProviderApiKeyBanner.js";
 import { ModelhubModelPickerDialog } from "./ModelhubModelPickerDialog.js";
 import { ModelhubHeadersDialog } from "./ModelhubHeadersDialog.js";
-import { readDeletedModelIds } from "./modelhubTombstones.js";
+import { clearDeletedModel, readDeletedModelIds } from "./modelhubTombstones.js";
 import { type ProviderModelDraftValues } from "@/settings/model-provider-section/ProviderModelMetadata.js";
 import { ProviderModelMetadataDialog } from "@/settings/model-provider-section/ProviderModelMetadataDialog.js";
 import {
@@ -553,7 +553,23 @@ export function ProviderModelsSection({
   // InlineEditableProviderCard 的删除回调写入，同一卡片挂载期间删除的模型在
   // 随后的拉取选择器里仍可作为新模型勾选）。依赖 models——增删模型都会改变
   // models 引用，触发重读；key=providerId 保证换供应商时重挂载重读。
-  const deletedIds = useMemo(() => readDeletedModelIds(providerId), [providerId, models]);
+  // tombstoneVersion：用户在选择器里点「恢复」/ 模型重新落库后本地墓碑被清除，
+  // 需要显式触发重读（这两条路径都不一定伴随 models 引用变化）。
+  const [tombstoneVersion, setTombstoneVersion] = useState(0);
+  const bumpTombstones = useCallback(() => setTombstoneVersion((version) => version + 1), []);
+  const deletedIds = useMemo(
+    () => readDeletedModelIds(providerId),
+    [providerId, models, tombstoneVersion],
+  );
+  // 墓碑只是「拉取别自动复活」的过滤器，不是永久封禁：用户在拉取选择器里显式
+  // 恢复时必须落库清除，否则关掉弹窗再拉取又变回「已删除」。
+  const handleRestoreDeletedModel = useCallback(
+    (modelId: string) => {
+      clearDeletedModel(providerId, modelId);
+      bumpTombstones();
+    },
+    [bumpTombstones, providerId],
+  );
   const [fetchDialogOpen, setFetchDialogOpen] = useState(false);
   const [fetchedModels, setFetchedModels] = useState<{ id: string; visionGuess: boolean }[] | null>(
     null,
@@ -623,8 +639,10 @@ export function ProviderModelsSection({
   const handleConfirmFetchedModels = useCallback(
     async (selected: { id: string; vision: boolean }[]) => {
       const key = (value: string) => value.trim().toLowerCase();
+      // 只按「已在模型列表里」去重。墓碑不参与这里的过滤：选择器已经拦住了墓碑项，
+      // 能进 selected 的就是用户明确要加回来的（含刚点过「恢复」的），再按墓碑
+      // 跳过会变成「确认了但一个都没加上」。
       const existingSet = new Set(models.map((model) => key(model.modelId)));
-      for (const id of deletedIds) existingSet.add(key(id));
       let added = 0;
       const addedIds: string[] = [];
       for (const item of selected) {
@@ -638,6 +656,8 @@ export function ProviderModelsSection({
             personalConfig: {},
             useRecommendedConfig: true,
           });
+          // 落库成功即清墓碑：模型已在列表里，留着墓碑只会让后续「删除→再添加」再次卡死。
+          clearDeletedModel(providerId, item.id);
           added += 1;
           addedIds.push(item.id);
           existingSet.add(key(item.id));
@@ -650,6 +670,7 @@ export function ProviderModelsSection({
           );
         }
       }
+      if (added > 0) bumpTombstones();
       // 拉取成功后按名称自然排序（与补丁「已按名称自动排序」一致）。
       if (added > 0 && onReorderModelIds) {
         const merged = [...models.map((model) => model.modelId), ...addedIds];
@@ -662,7 +683,7 @@ export function ProviderModelsSection({
       }
       toast(intl.formatMessage({ id: "settings.modelhub.fetch.done" }, { count: added }));
     },
-    [deletedIds, intl, models, onAddModel, onReorderModelIds],
+    [bumpTombstones, intl, models, onAddModel, onReorderModelIds, providerId],
   );
 
   // OrcaRouter：模型不能自由输入，只能从真实目录生成、按当前入口能力过滤的下拉中选择。
@@ -753,15 +774,16 @@ export function ProviderModelsSection({
         models={fetchedModels ?? []}
         existingIds={models.map((model) => model.modelId)}
         deletedIds={[...deletedIds]}
-                // 修复说明：曾错用 modelhubAvailable（拉取能力）装配探测，导致无探测能力
-                // 的宿主（VS Code/Web）上「探测视觉/探测全部」可点但静默返回 null；改为按
-                // 探测能力装配，与 spec modelhub-fetch-models §6「避免可点但必失败」对齐
-                // （桌面探测链路不受影响）。
-                onProbeVision={
-                  platform?.modelhubProbeVision != null
-                    ? (modelId) => handleProbeVision(modelId)
-                    : undefined
-                }
+        onRestoreDeleted={handleRestoreDeletedModel}
+        // 修复说明：曾错用 modelhubAvailable（拉取能力）装配探测，导致无探测能力
+        // 的宿主（VS Code/Web）上「探测视觉/探测全部」可点但静默返回 null；改为按
+        // 探测能力装配，与 spec modelhub-fetch-models §6「避免可点但必失败」对齐
+        // （桌面探测链路不受影响）。
+        onProbeVision={
+          platform?.modelhubProbeVision != null
+            ? (modelId) => handleProbeVision(modelId)
+            : undefined
+        }
         onConfirm={(selected) => void handleConfirmFetchedModels(selected)}
       />
       {orcaRouterTemplate ? (

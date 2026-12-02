@@ -48,3 +48,24 @@ export function recordDeletedModel(providerId: string, modelId: string): void {
   map[providerId] = ids.slice(-MAX_PER_PROVIDER);
   saveAll(map);
 }
+
+/**
+ * 清除单条墓碑。
+ *
+ * 墓碑只该是「拉取时别自动复活」的过滤器，不是永久封禁：用户显式恢复、或模型
+ * 重新落库（添加成功）后必须能清掉，否则删除过的模型再也添加不回来。
+ */
+export function clearDeletedModel(providerId: string, modelId: string): void {
+  const map = loadAll();
+  const ids = map[providerId];
+  if (!ids || ids.length === 0) return;
+  const normalized = modelId.trim().toLowerCase();
+  const next = ids.filter((id) => id.trim().toLowerCase() !== normalized);
+  if (next.length === ids.length) return;
+  if (next.length === 0) {
+    delete map[providerId];
+  } else {
+    map[providerId] = next;
+  }
+  saveAll(map);
+}
